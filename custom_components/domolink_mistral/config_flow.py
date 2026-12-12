@@ -24,7 +24,9 @@ from .const import (
     CONF_MODEL,
     CONF_SCAN_MODE,
     CONF_SCAN_FREQUENCY,
+    CONF_SHOW_SIDEBAR_PANEL,
     DEFAULT_MODEL,
+    DEFAULT_SHOW_SIDEBAR_PANEL,
     MODELS,
     SCAN_MODES,
 )
@@ -211,6 +213,14 @@ class DomolinkMistralOptionsFlowHandler(config_entries.OptionsFlow):
             current_model = DEFAULT_MODEL
         current_mode = current_options.get(CONF_SCAN_MODE, "live")
         current_freq = current_options.get(CONF_SCAN_FREQUENCY, 1)
+        current_show_sidebar = bool(
+            current_options.get(
+                CONF_SHOW_SIDEBAR_PANEL,
+                self.config_entry.data.get(
+                    CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL
+                ),
+            )
+        )
 
         return self.async_show_form(
             step_id="init",
@@ -224,6 +234,9 @@ class DomolinkMistralOptionsFlowHandler(config_entries.OptionsFlow):
                     vol.Optional(CONF_SCAN_FREQUENCY, default=current_freq): vol.All(
                         vol.Coerce(int), vol.Range(min=1, max=24)
                     ),
+                    vol.Optional(
+                        CONF_SHOW_SIDEBAR_PANEL, default=current_show_sidebar
+                    ): bool,
                 }
             ),
             errors=errors,

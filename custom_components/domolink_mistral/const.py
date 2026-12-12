@@ -1,7 +1,10 @@
 """Constantes pour l'intégration Domolink-Mistral."""
 
 DOMAIN = "domolink_mistral"
-VERSION = "3.0.3"
+VERSION = "3.0.4"
+
+CONF_SHOW_SIDEBAR_PANEL = "show_sidebar_panel"
+DEFAULT_SHOW_SIDEBAR_PANEL = True
 
 CONF_API_KEY = "api_key"
 CONF_MODEL = "model"

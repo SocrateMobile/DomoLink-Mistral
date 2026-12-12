@@ -13,7 +13,8 @@
         "data": {
           "model": "Mistral Model",
           "scan_mode": "Scan Mode",
-          "scan_frequency": "Frequency (times per day, if Live)"
+          "scan_frequency": "Frequency (times per day, if Live)",
+          "show_sidebar_panel": "Show sidebar panel in left menu"
         }
       }
     },
@@ -35,7 +36,8 @@
         "data": {
           "model": "Mistral Model",
           "scan_mode": "Scan Mode",
-          "scan_frequency": "Frequency (times per day, if Live)"
+          "scan_frequency": "Frequency (times per day, if Live)",
+          "show_sidebar_panel": "Show sidebar panel in left menu"
         }
       }
     }

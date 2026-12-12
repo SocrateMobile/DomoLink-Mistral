@@ -18,7 +18,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.util import dt as dt_util
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.event import (
@@ -34,7 +34,9 @@ from .const import (
     CONF_MODEL,
     CONF_SCAN_FREQUENCY,
     CONF_SCAN_MODE,
+    CONF_SHOW_SIDEBAR_PANEL,
     DEFAULT_MODEL,
+    DEFAULT_SHOW_SIDEBAR_PANEL,
     MODELS,
     MODE_BOOT,
     MODE_LIVE,
@@ -45,7 +47,50 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[str] = ["sensor", "button", "conversation"]
+PLATFORMS: list[str] = ["sensor", "button", "switch", "conversation"]
+
+
+@callback
+def async_sync_sidebar_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Enregistre ou retire le panneau latéral DomoLink-Mistral selon les options."""
+    from homeassistant.components.frontend import (
+        async_register_built_in_panel,
+        async_remove_panel,
+    )
+
+    show_panel = bool(
+        entry.options.get(
+            CONF_SHOW_SIDEBAR_PANEL,
+            entry.data.get(CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL),
+        )
+    )
+    if not show_panel:
+        try:
+            async_remove_panel(hass, "domolink_mistral")
+        except Exception:
+            pass
+        return
+
+    data = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
+    mtime = data.get("panel_mtime", 0)
+    try:
+        async_register_built_in_panel(
+            hass,
+            component_name="custom",
+            sidebar_title="DomoLink-Mistral IA",
+            sidebar_icon="mdi:brain",
+            frontend_url_path="domolink_mistral",
+            config={
+                "_panel_custom": {
+                    "name": "domolink-mistral-panel",
+                    "module_url": f"/domolink_mistral_frontend/domolink-mistral-panel.js?v={VERSION}&t={mtime}",
+                }
+            },
+            require_admin=True,
+            update=True,
+        )
+    except Exception:
+        pass
 
 # ── Schémas de validation pour les services ──
 # Définition explicite de extra=vol.ALLOW_EXTRA pour la compatibilité Home Assistant Core 2024.10+ / 2025+
@@ -180,29 +225,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return int(os.path.getmtime(panel_file)) if os.path.exists(panel_file) else 0
 
     mtime = await hass.async_add_executor_job(_get_mtime)
-
-    def _register_sidebar_panel():
-        ver = VERSION
-        try:
-            async_register_built_in_panel(
-                hass,
-                component_name="custom",
-                sidebar_title="DomoLink-Mistral IA",
-                sidebar_icon="mdi:brain",
-                frontend_url_path="domolink_mistral",
-                config={
-                    "_panel_custom": {
-                        "name": "domolink-mistral-panel",
-                        "module_url": f"/domolink_mistral_frontend/domolink-mistral-panel.js?v={ver}&t={mtime}",
-                    }
-                },
-                require_admin=True,
-                update=True,
-            )
-        except Exception:
-            pass
-
-    _register_sidebar_panel()
+    hass.data[DOMAIN][entry.entry_id]["panel_mtime"] = mtime
+    async_sync_sidebar_panel(hass, entry)
 
     # ── Commande WebSocket pour fournir l'intégralité des anomalies sans limite de taille recorder ──
     try:
