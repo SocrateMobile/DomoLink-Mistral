@@ -432,11 +432,15 @@ Analyse le rapport technique ci-dessous et retourne la liste COMPLÈTE de TOUTES
       "id": "identifiant_stable_sans_espace",
       "severity": "high|medium|low",
       "category": "yaml_syntax|esphome|blueprint|automation|script|integration|entity|log_error|optimization",
+      "confidence": "high|medium|low",
+      "risk_level": "safe|moderate|high_impact",
       "title": "Titre court et clair du problème",
       "description": "Explication directe en 1-2 phrases : quel composant/fichier est en cause et quel est l'impact.",
+      "root_cause_evidence": "Preuve factuelle exacte issue du rapport (ex: nom d'entité, extrait de log ou fichier:ligne)",
       "manual_fix": "Instructions pas-à-pas concises en 2 à 4 étapes claires. Ne recopie JAMAIS de gros fichiers complets pour ne pas saturer la réponse.",
       "auto_fix_script": [
         {{
+          "action_type": "service_call|reload_integration|reload_domain|yaml_patch",
           "domain": "domaine_ha",
           "service": "nom_du_service",
           "service_data": {{}}
@@ -460,7 +464,7 @@ RÈGLES D'AUDIT CRUCIALES :
    - Intégrations réelles en erreur critique ou en panne (ignore formellement les intégrations volontairement ignorées ou désactivées)
    - Entités indisponibles ou inconnues (regroupe les entités d'un même équipement déconnecté en une anomalie dédiée)
    - Automations et scripts (automations désactivées par inadvertance ou jamais exécutées)
-   Ne te limite JAMAIS à la première catégorie trouvée (ex: ne t'arrête pas au YAML) ! Rapporte TOUTES les anomalies détectées dans le tableau "issues" (il y a généralement entre 25 et 35 anomalies réelles dans ce rapport complet). Ne regroupe pas toutes les anomalies en 1 seul titre vague : détaille chaque anomalie distinctement.
+   Ne te limite JAMAIS à la première catégorie trouvée (ex: ne t'arrête pas au YAML) ! Rapporte UNIQUEMENT les anomalies réelles prouvées par le rapport (si le système est sain, retourne simplement une liste vide []). Ne fabrique JAMAIS d'anomalie pour atteindre un quota. Ne regroupe pas toutes les anomalies en 1 seul titre vague : détaille chaque anomalie distinctement.
 
 2. CONCISION STRICTE ET SÉCURITÉ DE SYNTAXE :
    - Pour chaque anomalie, "description" doit faire 1 seule phrase courte et directe.
@@ -607,49 +611,53 @@ async def _analyze_single(
     }
 
     try:
-        async with session.post(
-            MISTRAL_URL, headers=headers, json=payload, timeout=API_TIMEOUT
-        ) as response:
-            if response.status != 200:
-                err_data = {}
-                try:
-                    err_data = await response.json()
-                except Exception:
-                    pass
-                raw_msg = _extract_mistral_error_message(err_data, response.reason or "")
-                err_info = _format_mistral_http_error(
-                    response.status,
-                    raw_msg,
-                )
-                _LOGGER.error("DomoLink-Mistral: %s", err_info["log"])
-                return {
-                    "success": False,
-                    "error": err_info["user_msg"],
-                    "error_type": err_info["type"],
-                    "issues": [],
-                }
+        for attempt in range(3):
+            async with session.post(
+                MISTRAL_URL, headers=headers, json=payload, timeout=API_TIMEOUT
+            ) as response:
+                if response.status in (429, 502, 503, 504) and attempt < 2:
+                    await asyncio.sleep(1.5 * (2**attempt))
+                    continue
+                if response.status != 200:
+                    err_data = {}
+                    try:
+                        err_data = await response.json()
+                    except Exception:
+                        pass
+                    raw_msg = _extract_mistral_error_message(err_data, response.reason or "")
+                    err_info = _format_mistral_http_error(
+                        response.status,
+                        raw_msg,
+                    )
+                    _LOGGER.error("DomoLink-Mistral: %s", err_info["log"])
+                    return {
+                        "success": False,
+                        "error": err_info["user_msg"],
+                        "error_type": err_info["type"],
+                        "issues": [],
+                    }
 
-            data = await response.json()
-            choice = data["choices"][0]
-            finish_reason = choice.get("finish_reason")
-            if finish_reason == "length":
-                _LOGGER.warning(
-                    "DomoLink-Mistral: La réponse de Mistral AI a atteint la limite max_tokens (finish_reason=length). "
-                    "Certaines anomalies peuvent avoir été tronquées."
-                )
-            content = choice["message"]["content"]
-            result = _safe_json_loads(content)
+                data = await response.json()
+                choice = data["choices"][0]
+                finish_reason = choice.get("finish_reason")
+                if finish_reason == "length":
+                    _LOGGER.warning(
+                        "DomoLink-Mistral: La réponse de Mistral AI a atteint la limite max_tokens (finish_reason=length). "
+                        "Certaines anomalies peuvent avoir été tronquées."
+                    )
+                content = choice["message"]["content"]
+                result = _safe_json_loads(content)
 
-            if not isinstance(result, dict):
-                result = {"issues": []}
-            elif "issues" not in result or not isinstance(result.get("issues"), list):
-                result["issues"] = []
+                if not isinstance(result, dict):
+                    result = {"issues": []}
+                elif "issues" not in result or not isinstance(result.get("issues"), list):
+                    result["issues"] = []
 
-            # Garantir strictement que chaque élément de issues est un dictionnaire
-            result["issues"] = [i for i in result["issues"] if isinstance(i, dict)]
-            result["success"] = True
+                # Garantir strictement que chaque élément de issues est un dictionnaire
+                result["issues"] = [i for i in result["issues"] if isinstance(i, dict)]
+                result["success"] = True
 
-            return result
+                return result
 
     except aiohttp.ClientResponseError as e:
         err_info = _format_mistral_http_error(e.status, e.message)
@@ -694,7 +702,7 @@ class _SkipSave(Exception):
 
 
 _SECTION_SEPARATOR = "\n\n" + "═" * 60 + "\n\n"
-MAX_BATCH_CHARS = 100000
+MAX_BATCH_CHARS = 28000
 _SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 

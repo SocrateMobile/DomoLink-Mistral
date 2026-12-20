@@ -172,9 +172,14 @@ class DomolinkMistralPanel extends HTMLElement {
 
   _getServiceActions(issue) {
     if (!issue || !Array.isArray(issue.auto_fix_script)) return [];
-    return issue.auto_fix_script.filter(
-      (a) => a && typeof a === "object" && a.domain && a.service
-    );
+    return issue.auto_fix_script.filter((a) => {
+      if (!a || typeof a !== "object") return false;
+      const atype = String(a.action_type || "").toLowerCase();
+      if (atype === "reload_integration" && a.entry_id) return true;
+      if (atype === "reload_domain" && a.domain) return true;
+      if ((atype === "yaml_patch" || atype === "yaml_edit") && a.file && a.old_block) return true;
+      return Boolean(a.domain && a.service);
+    });
   }
 
   _updateFromSensor() {
@@ -259,8 +264,17 @@ class DomolinkMistralPanel extends HTMLElement {
             const wsIgnored = res.ignored_issues || [];
             this._hasWsLoaded = true;
             this._lastWsAnalysis = newLast;
-            // Ne re-rendre QUE si les anomalies WebSocket diffèrent de l'état affiché
-            if (JSON.stringify(wsIssues) !== JSON.stringify(this._issues) || wsIgnored.length !== this._ignoredIssues.length) {
+            const metaChanged =
+              res.health_score !== this._healthScore ||
+              JSON.stringify(res.arena_summary || []) !== JSON.stringify(this._arenaSummary || []) ||
+              JSON.stringify(res.configured_providers || []) !== JSON.stringify(this._configuredProviders || []);
+            this._healthScore = typeof res.health_score === "number" ? res.health_score : 100;
+            this._arenaSummary = Array.isArray(res.arena_summary) ? res.arena_summary : [];
+            this._aiMode = res.ai_mode || "single";
+            this._configuredProviders = Array.isArray(res.configured_providers) ? res.configured_providers : [];
+            this._repairHistory = Array.isArray(res.repair_history) ? res.repair_history : [];
+            // Ne re-rendre QUE si les anomalies ou métadonnées WebSocket diffèrent de l'état affiché
+            if (metaChanged || JSON.stringify(wsIssues) !== JSON.stringify(this._issues) || wsIgnored.length !== this._ignoredIssues.length) {
               this._issues = wsIssues;
               this._ignoredIssues = wsIgnored;
               this._scheduleRender();
@@ -553,6 +567,13 @@ class DomolinkMistralPanel extends HTMLElement {
   }
 
   _renderHeader() {
+    const score = typeof this._healthScore === "number" ? this._healthScore : 100;
+    const scoreColor = score >= 85 ? "#10b981" : (score >= 60 ? "#f59e0b" : "#ef4444");
+    const provs = (this._configuredProviders || []).map((p) => p.charAt(0).toUpperCase() + p.slice(1));
+    const arenaLabel = this._aiMode === "arena" && provs.length > 1
+      ? `🏆 Arène Multi-IA (${provs.join(" · ")})`
+      : (provs.length ? `🤖 ${provs[0]}` : "🤖 Mistral");
+
     return `
       <div class="header">
         <div style="display: flex; align-items: center; gap: 12px;">
@@ -564,7 +585,11 @@ class DomolinkMistralPanel extends HTMLElement {
             <h1 id="mistral-title" style="margin: 0; font-size: 1.4em; line-height: 1.2; cursor: pointer;">
               DomoLink-Mistral IA
             </h1>
-            <div class="header-info">Dernière analyse : ${this._timeAgo(this._lastAnalysis)}</div>
+            <div class="header-info" style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:4px;">
+              <span>Dernière analyse : ${this._timeAgo(this._lastAnalysis)}</span>
+              <span class="badge" style="background:${scoreColor}; color:#fff; font-size:0.78em;">❤️ Santé ${score}/100</span>
+              <span class="badge" style="background:rgba(59,130,246,0.18); color:#60a5fa; border:1px solid rgba(59,130,246,0.35); font-size:0.78em;">${this._escapeHtml(arenaLabel)}</span>
+            </div>
           </div>
         </div>
         <div style="display: flex; align-items: center; gap: 10px;">
@@ -758,6 +783,15 @@ class DomolinkMistralPanel extends HTMLElement {
     const hasAuto = this._getServiceActions(issue).length > 0;
     const borderColor = this._severityColor(issue.severity);
     const filePath = issue.file || "";
+    const consensusBadge = issue.consensus_label
+      ? `<span class="badge" style="background: rgba(99,102,241,0.18); color: #818cf8; margin-left: 6px;">${issue.source === "static" ? "🔍" : "🏆"} ${this._escapeHtml(issue.consensus_label)}${issue.winning_provider && issue.winning_provider !== "static" ? " · " + this._escapeHtml(issue.winning_provider) : ""}</span>`
+      : "";
+    const riskLevel = String(issue.risk_level || "").toLowerCase();
+    const riskBadge = riskLevel === "safe"
+      ? `<span class="badge" style="background: rgba(16,185,129,0.16); color: #10b981; margin-left: 6px;">🟢 Sûr</span>`
+      : (riskLevel === "high_impact"
+        ? `<span class="badge" style="background: rgba(239,68,68,0.16); color: #ef4444; margin-left: 6px;">🔴 Impact élevé</span>`
+        : (riskLevel === "moderate" ? `<span class="badge" style="background: rgba(245,158,11,0.16); color: #f59e0b; margin-left: 6px;">🟠 Modéré</span>` : ""));
 
     return `
       <div class="issue-card" style="border-left-color: ${borderColor};">
@@ -767,6 +801,8 @@ class DomolinkMistralPanel extends HTMLElement {
             <span class="badge" style="background: rgba(0,0,0,0.1); color: var(--primary-text-color); margin-left: 6px;">
               ${this._categoryIcon(issue.category)}
             </span>
+            ${consensusBadge}
+            ${riskBadge}
             <h3 style="margin: 8px 0 4px 0; font-size: 1.1em;">${this._escapeHtml(issue.title || "Anomalie détectée")}</h3>
           </div>
           <div style="display: flex; gap: 6px;">
@@ -787,6 +823,12 @@ class DomolinkMistralPanel extends HTMLElement {
         <p style="margin: 6px 0; font-size: 0.9em; color: var(--primary-text-color);">
           ${this._escapeHtml(issue.description || "")}
         </p>
+
+        ${issue.root_cause_evidence ? `
+          <div style="font-size: 0.8em; color: var(--secondary-text-color); margin-top: 4px;">
+            🔎 Preuve : <code>${this._escapeHtml(String(issue.root_cause_evidence).slice(0, 140))}</code>
+          </div>
+        ` : ""}
 
         ${filePath ? `
           <div style="font-size: 0.8em; color: var(--secondary-text-color); margin-top: 6px;">

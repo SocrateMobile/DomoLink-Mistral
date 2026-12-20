@@ -2,41 +2,65 @@
   "config": {
     "step": {
       "user": {
-        "title": "DomoLink-Mistral IA Setup",
-        "description": "Enter your Mistral API key.",
+        "title": "Multi-AI Setup — DomoLink-Mistral IA",
+        "description": "Enter 1, 2, or 3 API keys (Mistral AI, Google Gemini and/or Anthropic Claude). When multiple keys are provided, AIs can compete in Arena mode to select the most accurate fix.",
         "data": {
-          "api_key": "API Key"
+          "api_key": "Mistral AI API Key (optional if Gemini or Claude provided)",
+          "gemini_api_key": "Google Gemini API Key (optional)",
+          "claude_api_key": "Anthropic Claude API Key (optional)"
         }
       },
       "settings": {
-        "title": "Analysis Settings",
+        "title": "Analysis Settings & Multi-AI Mode",
         "data": {
-          "model": "Mistral Model",
+          "ai_mode": "AI Analysis Mode (Single or Multi-AI Arena)",
+          "primary_provider": "Primary AI Provider (Single mode)",
+          "model": "Mistral AI Model",
+          "gemini_model": "Google Gemini Model",
+          "claude_model": "Anthropic Claude Model",
           "scan_mode": "Scan Mode",
           "scan_frequency": "Frequency (times per day, if Live)",
+          "force_full_backup": "Force full Home Assistant backup before every repair",
           "show_sidebar_panel": "Show sidebar panel in left menu"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate API Key",
+        "description": "Enter your new valid API key.",
+        "data": {
+          "api_key": "New Mistral AI API Key"
         }
       }
     },
     "error": {
-      "invalid_auth": "Invalid API key",
+      "no_api_key": "Please enter at least one API key (Mistral, Gemini, or Claude).",
+      "invalid_auth": "Invalid or revoked API key",
       "auth": "Invalid API key",
-      "cannot_connect": "Unable to connect to Mistral",
+      "cannot_connect": "Unable to connect to AI API",
       "unknown": "Unexpected error"
     },
     "abort": {
-      "already_configured": "Already configured"
+      "already_configured": "Already configured",
+      "reauth_successful": "Re-authentication successful"
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "DomoLink-Mistral IA Options",
-        "description": "Adjust the model and analysis frequency.",
+        "title": "Multi-AI Options — DomoLink-Mistral IA",
+        "description": "Add or rotate API keys (leave blank to keep current), switch between Single and Multi-AI Arena mode, and adjust scan frequency.",
         "data": {
-          "model": "Mistral Model",
+          "api_key": "New Mistral AI API Key (leave blank to keep)",
+          "gemini_api_key": "New Google Gemini API Key (leave blank to keep)",
+          "claude_api_key": "New Anthropic Claude API Key (leave blank to keep)",
+          "ai_mode": "AI Analysis Mode (Single or Multi-AI Arena)",
+          "primary_provider": "Primary AI Provider (Single mode)",
+          "model": "Mistral AI Model",
+          "gemini_model": "Google Gemini Model",
+          "claude_model": "Anthropic Claude Model",
           "scan_mode": "Scan Mode",
           "scan_frequency": "Frequency (times per day, if Live)",
+          "force_full_backup": "Force full Home Assistant backup before every repair",
           "show_sidebar_panel": "Show sidebar panel in left menu"
         }
       }

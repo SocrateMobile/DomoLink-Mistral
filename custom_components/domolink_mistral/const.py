@@ -1,21 +1,54 @@
-"""Constantes pour l'intégration Domolink-Mistral."""
+"""Constantes pour l'intégration DomoLink-Mistral IA (v4.0.0 Multi-IA)."""
+from __future__ import annotations
 
 DOMAIN = "domolink_mistral"
-VERSION = "3.0.4"
+VERSION = "4.0.0"
 
 CONF_SHOW_SIDEBAR_PANEL = "show_sidebar_panel"
 DEFAULT_SHOW_SIDEBAR_PANEL = True
 
+# Clés API Multi-IA (Mistral, Google Gemini, Anthropic Claude)
 CONF_API_KEY = "api_key"
+CONF_GEMINI_API_KEY = "gemini_api_key"
+CONF_CLAUDE_API_KEY = "claude_api_key"
+
+# Modes IA & Modèles
+CONF_AI_MODE = "ai_mode"
+AI_MODE_SINGLE = "single"
+AI_MODE_ARENA = "arena"  # Mise en concurrence / consensus (2 ou 3 IA)
+
+AI_MODES = {
+    AI_MODE_SINGLE: "IA Unique (1 fournisseur principal)",
+    AI_MODE_ARENA: "Multi-IA Concurrence / Consensus (1, 2 ou 3 IA)",
+}
+
+CONF_PRIMARY_PROVIDER = "primary_provider"
+PROVIDER_MISTRAL = "mistral"
+PROVIDER_GEMINI = "gemini"
+PROVIDER_CLAUDE = "claude"
+
+AI_PROVIDERS = {
+    PROVIDER_MISTRAL: "Mistral AI",
+    PROVIDER_GEMINI: "Google Gemini",
+    PROVIDER_CLAUDE: "Anthropic Claude",
+}
+
 CONF_MODEL = "model"
+CONF_GEMINI_MODEL = "gemini_model"
+CONF_CLAUDE_MODEL = "claude_model"
+
 CONF_SCAN_MODE = "scan_mode"
 CONF_SCAN_FREQUENCY = "scan_frequency"
+CONF_WATCHDOG_ENABLED = "watchdog_enabled"
+CONF_FORCE_FULL_BACKUP = "force_full_backup"
 
 MODE_LIVE = "live"
 MODE_BOOT = "boot"
 MODE_MANUAL = "manual"
 
 DEFAULT_MODEL = "open-mistral-nemo"
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-5"
 
 MODELS = [
     "open-mistral-nemo",      # Recommandé (Gratuit / Rapide / 128k contexte)
@@ -25,6 +58,18 @@ MODELS = [
     "mistral-small-latest",   # Polyvalent
     "mistral-large-latest",   # Haute précision (Compte payant requis)
     "pixtral-12b-2409",       # Vision / Caméras
+]
+
+GEMINI_MODELS = [
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-2.0-flash",
+]
+
+CLAUDE_MODELS = [
+    "claude-sonnet-4-5",
+    "claude-3-7-sonnet-latest",
+    "claude-3-5-haiku-latest",
 ]
 
 SCAN_MODES = {
@@ -42,6 +87,13 @@ ALLOWED_FIX_DOMAINS = {
     "button", "text", "date", "time", "notify",
 }
 
+# Domaines autorisés pour le rechargement à chaud non destructif (reload_domain)
+ALLOWED_RELOAD_DOMAINS = {
+    "automation", "script", "scene", "group", "template",
+    "input_boolean", "input_number", "input_select", "input_text",
+    "input_datetime", "timer", "counter", "homeassistant",
+}
+
 # Services explicitement interdits (même si le domaine est autorisé)
 BLOCKED_SERVICES = {
     "homeassistant.stop",
@@ -52,4 +104,6 @@ BLOCKED_SERVICES = {
 }
 
 STORAGE_KEY = "domolink_mistral.ignored_issues"
-STORAGE_VERSION = 1
+STORAGE_VERSION = 2
+BACKUP_DIR_NAME = ".domolink_mistral_backups"
+MAX_YAML_BACKUPS = 30

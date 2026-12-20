@@ -2,42 +2,66 @@
   "config": {
     "step": {
       "user": {
-        "title": "Configuration de DomoLink-Mistral IA",
-        "description": "Entrez votre clé API Mistral pour connecter votre assistant IA.",
+        "title": "Configuration Multi-IA — DomoLink-Mistral IA",
+        "description": "Saisissez 1, 2 ou 3 clés API (Mistral AI, Google Gemini et/ou Anthropic Claude). Si plusieurs clés sont renseignées, les IA pourront être mises en concurrence pour sélectionner le meilleur diagnostic.",
         "data": {
-          "api_key": "Clé API Mistral"
+          "api_key": "Clé API Mistral AI (optionnel si Gemini ou Claude renseigné)",
+          "gemini_api_key": "Clé API Google Gemini (optionnel)",
+          "claude_api_key": "Clé API Anthropic Claude (optionnel)"
         }
       },
       "settings": {
-        "title": "Paramètres d'analyse",
-        "description": "Configurez le modèle et la fréquence d'analyse de vos logs.",
+        "title": "Paramètres d'analyse & Mode Multi-IA",
         "data": {
-          "model": "Modèle Mistral",
+          "ai_mode": "Mode d'analyse IA (Unique ou Concurrence Multi-IA)",
+          "primary_provider": "Fournisseur IA principal (en mode Unique)",
+          "model": "Modèle Mistral AI",
+          "gemini_model": "Modèle Google Gemini",
+          "claude_model": "Modèle Anthropic Claude",
           "scan_mode": "Mode de scan",
-          "scan_frequency": "Fréquence (fois par jour, si Live)"
+          "scan_frequency": "Fréquence (fois par jour, si Live)",
+          "force_full_backup": "Forcer une sauvegarde complète HA avant chaque réparation",
+          "show_sidebar_panel": "Afficher le panneau latéral dans le menu de gauche"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Réauthentification clé API",
+        "description": "Saisissez votre nouvelle clé API valide.",
+        "data": {
+          "api_key": "Nouvelle clé API Mistral AI"
         }
       }
     },
     "error": {
-      "invalid_auth": "Clé API invalide. Vérifiez votre clé sur console.mistral.ai.",
-      "auth": "Clé API invalide. Vérifiez votre clé sur console.mistral.ai.",
-      "cannot_connect": "Impossible de se connecter à l'API Mistral. Vérifiez votre connexion internet.",
-      "unknown": "Erreur inattendue. Consultez les logs pour plus de détails."
+      "no_api_key": "Veuillez saisir au moins une clé API (Mistral, Gemini ou Claude).",
+      "invalid_auth": "Clé API invalide ou révoquée",
+      "auth": "Clé API invalide",
+      "cannot_connect": "Impossible de joindre l'API IA",
+      "unknown": "Erreur inattendue"
     },
     "abort": {
-      "already_configured": "DomoLink-Mistral IA est déjà configuré."
+      "already_configured": "Déjà configuré",
+      "reauth_successful": "Réauthentification réussie"
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Options DomoLink-Mistral IA",
-        "description": "Ajustez le modèle et le mode d'analyse.",
+        "title": "Options Multi-IA — DomoLink-Mistral IA",
+        "description": "Ajoutez ou mettez à jour vos clés API (laissez vide pour conserver l'actuelle), choisissez le mode Unique ou Multi-IA Concurrence et ajustez la fréquence.",
         "data": {
-          "model": "Modèle Mistral",
+          "api_key": "Nouvelle clé API Mistral AI (laisser vide = inchangée)",
+          "gemini_api_key": "Nouvelle clé API Google Gemini (laisser vide = inchangée)",
+          "claude_api_key": "Nouvelle clé API Anthropic Claude (laisser vide = inchangée)",
+          "ai_mode": "Mode d'analyse IA (Unique ou Concurrence Multi-IA)",
+          "primary_provider": "Fournisseur IA principal (en mode Unique)",
+          "model": "Modèle Mistral AI",
+          "gemini_model": "Modèle Google Gemini",
+          "claude_model": "Modèle Anthropic Claude",
           "scan_mode": "Mode de scan",
-          "scan_frequency": "Fréquence (fois par jour)",
-          "show_sidebar_panel": "Afficher le panneau dans la barre latérale"
+          "scan_frequency": "Fréquence (fois par jour, si Live)",
+          "force_full_backup": "Forcer une sauvegarde complète HA avant chaque réparation",
+          "show_sidebar_panel": "Afficher le panneau latéral dans le menu de gauche"
         }
       }
     }

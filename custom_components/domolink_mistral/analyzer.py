@@ -74,9 +74,9 @@ SENSITIVE_PATTERNS = [
         re.compile(r"\beyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\b"),
         "[JWT_TOKEN_REMOVED]",
     ),
-    # Clés API préfixées connues (Mistral, OpenAI, GitHub, Anthropic, GitLab, etc.)
+    # Clés API préfixées connues (Mistral, OpenAI, GitHub, Anthropic, Gemini, GitLab, etc.)
     (
-        re.compile(r"\b(?:sk-[a-zA-Z0-9]{20,}|ghp_[a-zA-Z0-9]{20,}|glpat-[a-zA-Z0-9_-]{20,})\b"),
+        re.compile(r"\b(?:sk-ant-[a-zA-Z0-9_-]{20,}|sk-[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[a-zA-Z0-9]{20,}|glpat-[a-zA-Z0-9_-]{20,})\b"),
         "[API_KEY_REMOVED]",
     ),
 ]
@@ -391,12 +391,18 @@ async def _analyze_all_yaml_files(hass: HomeAssistant) -> str:
                 if excerpt:
                     yaml_excerpts.append(f"--- Fichier: {rel_path} ---\n{excerpt}")
 
-            # Chercher les includes imbriqués
-            if res.get("content_excerpt") and not is_secrets:
-                nested = _find_includes_in_yaml(res["content_excerpt"])
+            # Chercher les includes imbriqués sur le FICHIER COMPLET (et non l'extrait tronqué à 60 lignes)
+            if not is_secrets:
+                try:
+                    with open(current_path, "r", encoding="utf-8", errors="replace") as full_fh:
+                        full_yaml_text = full_fh.read()
+                except OSError:
+                    full_yaml_text = res.get("content_excerpt", "")
+                nested = _find_includes_in_yaml(full_yaml_text)
+                real_root = os.path.realpath(config_dir)
                 for n in nested:
-                    target = os.path.normpath(os.path.join(os.path.dirname(current_path), n))
-                    if target not in discovered_files and target.startswith(config_dir):
+                    target = os.path.realpath(os.path.join(os.path.dirname(current_path), n))
+                    if target not in discovered_files and target.startswith(real_root + os.sep):
                         queue.append(target)
 
         # ── 2. Blueprints ──
@@ -729,10 +735,23 @@ async def get_recent_logs(hass: HomeAssistant, lines: int = 200) -> str:
     if scripts:
         sections.append(f"=== SCRIPTS ===\n{scripts}")
 
-    if not sections:
-        _LOGGER.warning("DomoLink-Mistral: Aucune donnée collectée.")
-        return ""
+    # 9. Audit statique déterministe (Repairs natifs, entités orphelines, conflits, Recorder)
+    try:
+        from .static_auditor import run_static_audit
 
+        static_res = await run_static_audit(hass)
+        if static_res.ha_repairs_text:
+            sections.append(f"=== RÉPARATIONS NATIVES HOME ASSISTANT ===\n{static_res.ha_repairs_text}")
+        if static_res.orphan_entities_text:
+            sections.append(f"=== ENTITÉS ORPHELINES DANS YAML (100% DES FICHIERS) ===\n{static_res.orphan_entities_text}")
+        if static_res.conflicts_text:
+            sections.append(f"=== CONFLITS POTENTIELS D'AUTOMATIONS ===\n{static_res.conflicts_text}")
+        if static_res.recorder_health_text:
+            sections.append(f"=== SANTÉ BASE RECORDER ===\n{static_res.recorder_health_text}")
+    except Exception as st_err:
+        _LOGGER.debug("DomoLink-Mistral: Audit statique ignoré: %s", st_err)
+
+    if not sections:
         _LOGGER.warning("DomoLink-Mistral: Aucune donnée collectée.")
         return ""
 

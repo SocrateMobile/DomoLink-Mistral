@@ -29,20 +29,26 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 
 from .const import (
-    DOMAIN,
-    VERSION,
+    AI_MODE_SINGLE,
+    CONF_AI_MODE,
+    CONF_API_KEY,
+    CONF_CLAUDE_API_KEY,
+    CONF_FORCE_FULL_BACKUP,
+    CONF_GEMINI_API_KEY,
     CONF_MODEL,
     CONF_SCAN_FREQUENCY,
     CONF_SCAN_MODE,
     CONF_SHOW_SIDEBAR_PANEL,
     DEFAULT_MODEL,
     DEFAULT_SHOW_SIDEBAR_PANEL,
+    DOMAIN,
     MODELS,
     MODE_BOOT,
     MODE_LIVE,
     MODE_MANUAL,
     STORAGE_KEY,
     STORAGE_VERSION,
+    VERSION,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -124,16 +130,17 @@ DAILY_BRIEFING_SCHEMA = vol.Schema({
 
 
 async def _persist_state(data: dict) -> None:
-    """Sauvegarde sur disque les anomalies ignorées ET le dernier rapport d'audit.
-
-    Sans cela, tout redémarrage de Home Assistant efface les résultats (panneau à 0, « Jamais »).
-    """
+    """Sauvegarde sur disque les anomalies, le score de santé, l'arène Multi-IA et l'historique des réparations."""
     try:
         await data["store"].async_save(
             {
                 "ignored_ids": data.get("ignored_ids", []),
                 "last_issues": [i for i in data.get("last_issues", []) if isinstance(i, dict)],
                 "last_analysis": data.get("last_analysis"),
+                "health_score": data.get("health_score", 100),
+                "health_history": (data.get("health_history") or [])[-30:],
+                "arena_summary": data.get("arena_summary", []),
+                "repair_history": (data.get("repair_history") or [])[-50:],
             }
         )
     except Exception as err:  # pragma: no cover
@@ -145,16 +152,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data.setdefault(DOMAIN, {}).setdefault(entry.entry_id, {})
 
-    # ── Gestionnaire de mise à jour ──
-
-    # ── Stockage persistant pour les erreurs ignorées ──
+    # ── Stockage persistant (migration transparente v1 -> v2) ──
     store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
     stored_data = await store.async_load()
+    if stored_data is None and STORAGE_VERSION > 1:
+        try:
+            legacy_store = Store(hass, 1, STORAGE_KEY)
+            stored_data = await legacy_store.async_load()
+        except Exception:
+            stored_data = None
     ignored_ids: list[str] = stored_data.get("ignored_ids", []) if stored_data else []
     restored_issues: list = [
         i for i in (stored_data.get("last_issues", []) if stored_data else []) if isinstance(i, dict)
     ]
     restored_analysis = stored_data.get("last_analysis") if stored_data else None
+    restored_health_score = int(stored_data.get("health_score", 100)) if stored_data else 100
+    restored_health_history = stored_data.get("health_history", []) if stored_data else []
+    restored_arena_summary = stored_data.get("arena_summary", []) if stored_data else []
+    restored_repair_history = stored_data.get("repair_history", []) if stored_data else []
 
     cancel_listeners: list = []
     analysis_lock = asyncio.Lock()
@@ -173,15 +188,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # ── Données de l'intégration ──
     hass.data[DOMAIN][entry.entry_id] = {
-        "api_key": entry.data.get("api_key"),
+        "api_key": entry.data.get(CONF_API_KEY, ""),
+        "gemini_api_key": entry.data.get(CONF_GEMINI_API_KEY, ""),
+        "claude_api_key": entry.data.get(CONF_CLAUDE_API_KEY, ""),
         "options": options,
         "sensor": None,  # Sera peuplé par sensor.py
         "store": store,
         "ignored_ids": ignored_ids,
-        "last_issues": restored_issues,  # Derniers résultats Mistral (restaurés depuis le disque)
+        "last_issues": restored_issues,
         "last_analysis": restored_analysis,
-        "last_report_cache": {"timestamp": 0, "logs": ""},  # Cache court (< 90s) pour reproductibilité des scans consécutifs
-        "cancel_listeners": cancel_listeners,  # Pour cleanup au unload
+        "health_score": restored_health_score,
+        "health_history": restored_health_history,
+        "arena_summary": restored_arena_summary,
+        "repair_history": restored_repair_history,
+        "last_report_cache": {"timestamp": 0, "logs": ""},
+        "cancel_listeners": cancel_listeners,
         "analysis_lock": analysis_lock,
     }
 
@@ -243,21 +264,62 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async def ws_get_issues(
             hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
         ) -> None:
-            """Retourne la liste complète et non tronquée des anomalies pour le frontend."""
+            """Retourne la liste complète des anomalies, le score de santé, le résumé Multi-IA et l'historique."""
+            from .ai_providers import get_configured_providers
+
             data = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
             all_issues = data.get("last_issues", [])
             ignored_ids = set(data.get("ignored_ids", []))
             active = [i for i in all_issues if isinstance(i, dict) and i.get("id") not in ignored_ids]
             ignored = [i for i in all_issues if isinstance(i, dict) and i.get("id") in ignored_ids]
+            configured = [p for p, _, _ in get_configured_providers(data)]
             connection.send_result(
                 msg["id"],
                 {
                     "issues": active,
                     "ignored_issues": ignored,
+                    "health_score": data.get("health_score", 100),
+                    "health_history": data.get("health_history", []),
+                    "arena_summary": data.get("arena_summary", []),
+                    "ai_mode": (data.get("options") or {}).get(CONF_AI_MODE, AI_MODE_SINGLE),
+                    "configured_providers": configured,
+                    "repair_history": data.get("repair_history", []),
                 },
             )
 
+        @websocket_api.websocket_command({
+            vol.Required("type"): "domolink_mistral/preview_fix",
+            vol.Required("fix_script"): vol.Any(str, list, dict),
+        })
+        @websocket_api.require_admin
+        @websocket_api.async_response
+        async def ws_preview_fix(
+            hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+        ) -> None:
+            """Dry-Run et prévisualisation diff YAML avant exécution d'un correctif."""
+            from .reparator import preview_fix
+
+            res = await preview_fix(hass, msg["fix_script"])
+            connection.send_result(msg["id"], res)
+
+        @websocket_api.websocket_command({
+            vol.Required("type"): "domolink_mistral/rollback_fix",
+            vol.Required("backup_id"): str,
+        })
+        @websocket_api.require_admin
+        @websocket_api.async_response
+        async def ws_rollback_fix(
+            hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+        ) -> None:
+            """Restaure un fichier YAML depuis un backup_id (Undo 1 clic)."""
+            from .reparator import rollback_fix
+
+            res = await rollback_fix(hass, msg["backup_id"])
+            connection.send_result(msg["id"], res)
+
         websocket_api.async_register_command(hass, ws_get_issues)
+        websocket_api.async_register_command(hass, ws_preview_fix)
+        websocket_api.async_register_command(hass, ws_rollback_fix)
     except Exception as ws_err:
         _LOGGER.warning("DomoLink-Mistral: Erreur enregistrement commande WS get_issues: %s", ws_err)
 
@@ -270,8 +332,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     async def _run_analysis():
         """Logique commune d'analyse utilisée par tous les déclencheurs (protégée par verrou)."""
+        from .ai_providers import analyze_with_ai_orchestrator, get_configured_providers
         from .analyzer import get_recent_logs
-        from .mistral_api import analyze_with_mistral
+        from .static_auditor import compute_health_score, run_static_audit
         import time
 
         if analysis_lock.locked():
@@ -311,26 +374,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     elapsed, len(logs),
                 )
 
-                # ── Étape 2 : Envoi à Mistral ──
-                api_key = hass.data[DOMAIN][entry.entry_id]["api_key"]
-                model = hass.data[DOMAIN][entry.entry_id]["options"].get(
-                    CONF_MODEL, DEFAULT_MODEL
-                )
-                if model == "mistral-large-2411" or (model and model not in MODELS):
-                    model = DEFAULT_MODEL
+                # ── Étape 2 : Pré-audit statique déterministe + Envoi Multi-IA ──
+                entry_data = hass.data[DOMAIN][entry.entry_id]
+                static_res = await run_static_audit(hass)
+                configured = get_configured_providers(entry_data)
+                providers_label = " + ".join(p.capitalize() for p, _, _ in configured) or "Mistral"
 
                 if sensor:
                     sensor.set_status(
-                        f"🧠 [2/3] Envoi à Mistral AI ({model})... "
-                        f"({len(logs)} caractères, peut prendre 30-60s)"
+                        f"🧠 [2/3] Analyse IA ({providers_label})... "
+                        f"({len(logs)} caractères, peut prendre 20-60s)"
                     )
 
                 _LOGGER.info(
-                    "DomoLink-Mistral: Envoi de %s caractères à %s...",
-                    len(logs), model,
+                    "DomoLink-Mistral: Envoi de %s caractères vers %s...",
+                    len(logs),
+                    providers_label,
                 )
 
-                result = await analyze_with_mistral(hass, api_key, model, logs)
+                result = await analyze_with_ai_orchestrator(
+                    hass, entry_data, logs, static_findings=static_res.findings
+                )
 
                 elapsed = round(time.monotonic() - start_time, 1)
 
@@ -398,10 +462,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     raw_issues = []
                 issues = [i for i in raw_issues if isinstance(i, dict)]
 
-                # Stocker les résultats bruts
-                hass.data[DOMAIN][entry.entry_id]["last_issues"] = issues
-                hass.data[DOMAIN][entry.entry_id]["last_analysis"] = dt_util.now().isoformat()
-                await _persist_state(hass.data[DOMAIN][entry.entry_id])
+                # Stocker les résultats bruts + score de santé + résumé Arène Multi-IA
+                now_iso = dt_util.now().isoformat()
+                health_score = compute_health_score(issues)
+                entry_bucket = hass.data[DOMAIN][entry.entry_id]
+                entry_bucket["last_issues"] = issues
+                entry_bucket["last_analysis"] = now_iso
+                entry_bucket["health_score"] = health_score
+                entry_bucket["arena_summary"] = result.get("arena_summary", [])
+                history = list(entry_bucket.get("health_history") or [])
+                history.append({"ts": now_iso, "score": health_score, "issues": len(issues)})
+                entry_bucket["health_history"] = history[-30:]
+                await _persist_state(entry_bucket)
 
                 # Mettre à jour le capteur (avec filtre des ignorés)
                 ignored = hass.data[DOMAIN][entry.entry_id]["ignored_ids"]
@@ -474,23 +546,51 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if sensor:
             sensor.set_status("⏳ Application du correctif en cours...")
 
-        backup_ok = await trigger_backup(hass)
+        data = hass.data[DOMAIN][entry.entry_id]
+        force_full_backup = bool((data.get("options") or {}).get(CONF_FORCE_FULL_BACKUP, False))
+        backup_ok = await trigger_backup(hass) if force_full_backup else True
         if backup_ok:
-            result = await apply_fix(hass, fix_payload)
+            # Récupérer le critère de vérification post-fix s'il existe sur l'issue
+            v_hint = None
+            if issue_id:
+                for item in data.get("last_issues", []):
+                    if isinstance(item, dict) and item.get("id") == issue_id:
+                        v_hint = item.get("verification_hint")
+                        break
+
+            result = await apply_fix(hass, fix_payload, verification_hint=v_hint)
             _LOGGER.info("DomoLink-Mistral: Résultat du fix — %s", result)
 
-            # Si succès et qu'un issue_id a été fourni, retirer l'issue résolue
-            data = hass.data[DOMAIN][entry.entry_id]
+            # Enregistrer dans l'historique persistant des réparations
+            rep_hist = list(data.get("repair_history") or [])
+            rep_hist.append(
+                {
+                    "ts": dt_util.now().isoformat(),
+                    "issue_id": issue_id or "manual",
+                    "success": bool(result.get("success")),
+                    "verified": result.get("verified"),
+                    "applied": result.get("applied", 0),
+                    "skipped": result.get("skipped", 0),
+                    "rollback_ids": result.get("rollback_ids", []),
+                    "details": result.get("details", []),
+                }
+            )
+            data["repair_history"] = rep_hist[-50:]
+
+            # Si succès (et non contredit par la vérification post-fix), retirer l'issue résolue
             if result.get("success"):
                 data["last_report_cache"] = {"timestamp": 0, "logs": ""}
-            if result.get("success") and issue_id and data.get("last_issues"):
+            if result.get("success") and result.get("verified") is not False and issue_id and data.get("last_issues"):
                 data["last_issues"] = [i for i in data["last_issues"] if isinstance(i, dict) and i.get("id") != issue_id]
                 await _persist_state(data)
                 if sensor:
                     sensor.update_issues(data["last_issues"], data["ignored_ids"])
-                    sensor.set_status(f"✅ Correctif appliqué avec succès ({result.get('applied')} action(s)).")
-            elif sensor:
-                sensor.set_status(f"Résultat: {result.get('applied')} appliqué(s), {result.get('skipped')} ignoré(s).")
+                    verif_txt = " (vérifié ✅)" if result.get("verified") is True else ""
+                    sensor.set_status(f"✅ Correctif appliqué avec succès ({result.get('applied')} action(s)){verif_txt}.")
+            else:
+                await _persist_state(data)
+                if sensor:
+                    sensor.set_status(f"Résultat: {result.get('applied')} appliqué(s), {result.get('skipped')} ignoré(s).")
 
             # Notification
             await hass.services.async_call(
@@ -577,8 +677,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if sensor:
             sensor.set_status(f"⏳ All Auto : Application de {len(fixable)} correctif(s)...")
 
-        # Une seule sauvegarde pour toutes les corrections
-        backup_ok = await trigger_backup(hass)
+        # Sauvegarde complète uniquement si activée dans les options (sinon snapshots instantanés)
+        force_full_backup = bool((data.get("options") or {}).get(CONF_FORCE_FULL_BACKUP, False))
+        backup_ok = await trigger_backup(hass) if force_full_backup else True
         if not backup_ok:
             _LOGGER.error("DomoLink-Mistral: Sauvegarde échouée, All Auto annulé.")
             if sensor:
@@ -591,7 +692,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         fixed_ids = set()
 
         for issue in fixable:
-            result = await apply_fix(hass, issue["auto_fix_script"])
+            result = await apply_fix(
+                hass,
+                issue["auto_fix_script"],
+                verification_hint=issue.get("verification_hint"),
+                only_safe=True,
+            )
             total_applied += result["applied"]
             total_skipped += result["skipped"]
             all_details.extend(result.get("details", []))
