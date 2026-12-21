@@ -30,18 +30,24 @@ from homeassistant.helpers.storage import Store
 
 from .const import (
     AI_MODE_SINGLE,
+    CLAUDE_MODELS,
     CONF_AI_MODE,
     CONF_API_KEY,
     CONF_CLAUDE_API_KEY,
+    CONF_CLAUDE_MODEL,
     CONF_FORCE_FULL_BACKUP,
     CONF_GEMINI_API_KEY,
+    CONF_GEMINI_MODEL,
     CONF_MODEL,
     CONF_SCAN_FREQUENCY,
     CONF_SCAN_MODE,
     CONF_SHOW_SIDEBAR_PANEL,
+    DEFAULT_CLAUDE_MODEL,
+    DEFAULT_GEMINI_MODEL,
     DEFAULT_MODEL,
     DEFAULT_SHOW_SIDEBAR_PANEL,
     DOMAIN,
+    GEMINI_MODELS,
     MODELS,
     MODE_BOOT,
     MODE_LIVE,
@@ -147,20 +153,41 @@ async def _persist_state(data: dict) -> None:
         _LOGGER.warning("DomoLink-Mistral: Sauvegarde de l'état impossible: %s", err)
 
 
+class _DomoLinkMistralStore(Store):
+    """Store Home Assistant avec migration transparente v1 -> v2 (évite NotImplementedError)."""
+
+    async def _async_migrate_func(
+        self,
+        old_major_version: int,
+        old_minor_version: int,
+        old_data: dict,
+    ) -> dict:
+        """Migre le fichier de stockage v1 vers le schéma v2 sans perte de données."""
+        _LOGGER.info(
+            "DomoLink-Mistral IA: Migration du stockage v%s.%s -> v%s",
+            old_major_version,
+            old_minor_version,
+            STORAGE_VERSION,
+        )
+        data = dict(old_data) if isinstance(old_data, dict) else {}
+        data.setdefault("ignored_ids", [])
+        data.setdefault("last_issues", [])
+        data.setdefault("last_analysis", None)
+        data.setdefault("health_score", 100)
+        data.setdefault("health_history", [])
+        data.setdefault("arena_summary", [])
+        data.setdefault("repair_history", [])
+        return data
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Configure DomoLink-Mistral depuis une entrée de configuration."""
 
     hass.data.setdefault(DOMAIN, {}).setdefault(entry.entry_id, {})
 
     # ── Stockage persistant (migration transparente v1 -> v2) ──
-    store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+    store = _DomoLinkMistralStore(hass, STORAGE_VERSION, STORAGE_KEY)
     stored_data = await store.async_load()
-    if stored_data is None and STORAGE_VERSION > 1:
-        try:
-            legacy_store = Store(hass, 1, STORAGE_KEY)
-            stored_data = await legacy_store.async_load()
-        except Exception:
-            stored_data = None
     ignored_ids: list[str] = stored_data.get("ignored_ids", []) if stored_data else []
     restored_issues: list = [
         i for i in (stored_data.get("last_issues", []) if stored_data else []) if isinstance(i, dict)
@@ -174,16 +201,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     cancel_listeners: list = []
     analysis_lock = asyncio.Lock()
 
-    # ── Migration automatique des anciens modèles invalides ou incompatibles ──
+    # ── Migration automatique des anciens modèles retirés ou incompatibles (Mistral, Gemini, Claude) ──
     options = dict(entry.options)
-    current_model = options.get(CONF_MODEL)
-    if current_model == "mistral-large-2411" or (current_model and current_model not in MODELS):
-        _LOGGER.warning(
-            "DomoLink-Mistral IA: Le modèle '%s' n'est plus supporté. Migration automatique vers '%s'.",
-            current_model,
-            DEFAULT_MODEL,
-        )
-        options[CONF_MODEL] = DEFAULT_MODEL
+    options_changed = False
+    for opt_key, allowed_models, fallback_model in (
+        (CONF_MODEL, MODELS, DEFAULT_MODEL),
+        (CONF_GEMINI_MODEL, GEMINI_MODELS, DEFAULT_GEMINI_MODEL),
+        (CONF_CLAUDE_MODEL, CLAUDE_MODELS, DEFAULT_CLAUDE_MODEL),
+    ):
+        cur_val = options.get(opt_key)
+        if cur_val and cur_val not in allowed_models:
+            _LOGGER.warning(
+                "DomoLink-Mistral IA: Le modèle '%s' (%s) n'est plus supporté. Migration automatique vers '%s'.",
+                cur_val,
+                opt_key,
+                fallback_model,
+            )
+            options[opt_key] = fallback_model
+            options_changed = True
+    if options_changed:
         hass.config_entries.async_update_entry(entry, options=options)
 
     # ── Données de l'intégration ──
@@ -431,7 +467,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                             f"{error_msg}\n\n"
                             f"💡 **Solution :**\n"
                             f"- Rendez-vous dans *Paramètres > Appareils et Services > DomoLink-Mistral IA > Configurer*.\n"
-                            f"- Sélectionnez le modèle recommandé gratuit **open-mistral-nemo** ou **ministral-8b-latest**."
+                            f"- Sélectionnez un modèle actif recommandé comme **mistral-small-latest** ou **ministral-8b-latest**."
                         )
                     else:
                         notif_title = "⚠️ DomoLink-Mistral — Erreur d'analyse"

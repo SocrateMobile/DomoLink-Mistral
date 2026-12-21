@@ -31,7 +31,7 @@ def test_version_and_translations_parity() -> None:
     """Version 4.0.0 matches manifest and strings/fr/en JSON keys are 100% identical."""
     comp = REPO_ROOT / "custom_components" / "domolink_mistral"
     manifest = json.loads((comp / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["version"] == const.VERSION == "4.0.0"
+    assert manifest["version"] == const.VERSION == "4.0.1"
 
     def flat_keys(d: dict, prefix: str = "") -> set[str]:
         out: set[str] = set()
@@ -221,3 +221,25 @@ def test_multi_ia_arena_consensus_and_zero_leak() -> None:
     assert win["consensus_label"] == "3/3 IA"
     assert win["winning_provider"] == "gemini"  # won because high confidence + valid reload_domain fix
     assert len(win["auto_fix_script"]) == 1  # hallucinated service from mistral was stripped!
+
+
+def test_models_catalog_up_to_date_and_no_retired_ids() -> None:
+    """Verify all proposed Mistral, Gemini, and Claude models are active and defaults belong to their lists."""
+    from custom_components.domolink_mistral import const
+
+    assert const.DEFAULT_MODEL in const.MODELS
+    assert const.DEFAULT_GEMINI_MODEL in const.GEMINI_MODELS
+    assert const.DEFAULT_CLAUDE_MODEL in const.CLAUDE_MODELS
+
+    retired = {
+        "open-mistral-nemo",
+        "pixtral-12b-2409",
+        "gemini-2.0-flash",
+        "gemini-2.5-flash",
+        "gemini-2.5-pro",
+        "claude-3-7-sonnet-latest",
+        "claude-3-5-haiku-latest",
+    }
+    all_models = set(const.MODELS) | set(const.GEMINI_MODELS) | set(const.CLAUDE_MODELS)
+    assert all_models.isdisjoint(retired)
+

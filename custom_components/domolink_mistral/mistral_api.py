@@ -528,7 +528,7 @@ def _format_mistral_http_error(status: int, message: str = "") -> dict:
             "user_msg": (
                 f"⚠️ Requête invalide (HTTP 400 : {message}). "
                 "Le modèle sélectionné n'est plus supporté par Mistral AI ou la requête est malformée. "
-                "Veuillez choisir un modèle compatible comme 'open-mistral-nemo' ou 'ministral-8b-latest' dans les options de l'intégration."
+                "Veuillez choisir un modèle actif comme 'mistral-small-latest' ou 'ministral-8b-latest' dans les options de l'intégration."
             ),
             "log": f"Erreur HTTP 400 Bad Request : {message}",
         }
@@ -547,7 +547,7 @@ def _format_mistral_http_error(status: int, message: str = "") -> dict:
             "user_msg": (
                 f"⛔ Accès refusé (HTTP 403 : {message}). "
                 "Ce modèle (ex: mistral-large) n'est pas autorisé avec votre formule d'abonnement Mistral. "
-                "Si vous avez une clé gratuite, sélectionnez 'open-mistral-nemo' ou 'ministral-8b-latest' dans les options de l'intégration."
+                "Si vous avez une clé gratuite, sélectionnez 'mistral-small-latest' ou 'ministral-8b-latest' dans les options de l'intégration."
             ),
             "log": f"Erreur HTTP 403 Forbidden : {message}",
         }
@@ -1043,7 +1043,7 @@ async def process_conversation_with_mistral(
         return {"success": False, "response_text": f"Désolé, une erreur est survenue: {e}", "service_calls": []}
 
 
-PIXTRAL_DEFAULT_MODEL = "pixtral-12b-2409"
+PIXTRAL_DEFAULT_MODEL = "ministral-14b-latest"
 
 
 async def analyze_image_with_pixtral(

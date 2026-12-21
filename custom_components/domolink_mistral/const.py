@@ -1,8 +1,8 @@
-"""Constantes pour l'intégration DomoLink-Mistral IA (v4.0.0 Multi-IA)."""
+"""Constantes pour l'intégration DomoLink-Mistral IA (v4.0.1 Multi-IA)."""
 from __future__ import annotations
 
 DOMAIN = "domolink_mistral"
-VERSION = "4.0.0"
+VERSION = "4.0.1"
 
 CONF_SHOW_SIDEBAR_PANEL = "show_sidebar_panel"
 DEFAULT_SHOW_SIDEBAR_PANEL = True
@@ -46,30 +46,34 @@ MODE_LIVE = "live"
 MODE_BOOT = "boot"
 MODE_MANUAL = "manual"
 
-DEFAULT_MODEL = "open-mistral-nemo"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
-DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-5"
+DEFAULT_MODEL = "mistral-small-latest"
+DEFAULT_GEMINI_MODEL = "gemini-4-neon"
+DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5"
 
 MODELS = [
-    "open-mistral-nemo",      # Recommandé (Gratuit / Rapide / 128k contexte)
-    "ministral-8b-latest",    # Gratuit (Léger & Économe)
-    "ministral-3b-latest",    # Gratuit (Ultra rapide)
-    "codestral-latest",       # Gratuit (Spécialisé YAML & Code)
-    "mistral-small-latest",   # Polyvalent
-    "mistral-large-latest",   # Haute précision (Compte payant requis)
-    "pixtral-12b-2409",       # Vision / Caméras
+    "mistral-small-latest",   # Recommandé (Mistral Small 4 — Rapide, multimodal & raisonnement)
+    "mistral-large-latest",   # Flagship haute précision (Mistral Large 4)
+    "codestral-latest",       # Spécialisé YAML, Jinja2 & Code
+    "ministral-14b-latest",   # Ministral 3 14B (Vision caméras & raisonnement)
+    "ministral-8b-latest",    # Ministral 3 8B (Léger & rapide)
+    "ministral-3b-latest",    # Ministral 3 3B (Ultra rapide / économique)
 ]
 
 GEMINI_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
-    "gemini-2.0-flash",
+    "gemini-4-neon",          # Recommandé (Frontier rapide, code/YAML & workflows complexes)
+    "gemini-4-carbon",        # Flagship raisonnement maximal / diagnostics complexes
+    "gemini-4-hydrogen",      # Rapide & efficace au quotidien
+    "gemini-helium",          # Haute efficacité / économique
+    "gemini-3.8-flash",       # Ultra rapide (génération 3.8)
+    "gemini-3.5-flash-lite",  # Économique / haute cadence
+    "gemini-3.1-pro-preview", # Raisonnement avancé 3.1
 ]
 
 CLAUDE_MODELS = [
-    "claude-sonnet-4-5",
-    "claude-3-7-sonnet-latest",
-    "claude-3-5-haiku-latest",
+    "claude-sonnet-5-5",      # Recommandé (Meilleur équilibre vitesse / intelligence)
+    "claude-opus-5-5",        # Analyse complexe & agentique
+    "claude-haiku-5-5",       # Ultra rapide & économique
+    "claude-fable-5-2",       # Raisonnement frontier avancé
 ]
 
 SCAN_MODES = {
