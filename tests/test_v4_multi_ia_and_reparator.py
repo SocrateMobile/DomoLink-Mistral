@@ -31,7 +31,7 @@ def test_version_and_translations_parity() -> None:
     """Version 4.0.0 matches manifest and strings/fr/en JSON keys are 100% identical."""
     comp = REPO_ROOT / "custom_components" / "domolink_mistral"
     manifest = json.loads((comp / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["version"] == const.VERSION == "4.0.1"
+    assert manifest["version"] == const.VERSION == "4.1.0"
 
     def flat_keys(d: dict, prefix: str = "") -> set[str]:
         out: set[str] = set()

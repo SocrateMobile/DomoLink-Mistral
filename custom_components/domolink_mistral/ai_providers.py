@@ -26,11 +26,21 @@ from .const import (
     ALLOWED_RELOAD_DOMAINS,
     BLOCKED_SERVICES,
     DEFAULT_CLAUDE_MODEL,
+    DEFAULT_DEEPSEEK_MODEL,
     DEFAULT_GEMINI_MODEL,
+    DEFAULT_GROQ_MODEL,
     DEFAULT_MODEL,
+    DEFAULT_OLLAMA_MODEL,
+    DEFAULT_OPENAI_MODEL,
+    DEFAULT_OPENROUTER_MODEL,
     PROVIDER_CLAUDE,
+    PROVIDER_DEEPSEEK,
     PROVIDER_GEMINI,
+    PROVIDER_GROQ,
     PROVIDER_MISTRAL,
+    PROVIDER_OLLAMA,
+    PROVIDER_OPENAI,
+    PROVIDER_OPENROUTER,
 )
 from .mistral_api import (
     API_TIMEOUT,
@@ -49,12 +59,35 @@ CLAUDE_MESSAGES_URL = "https://api.anthropic.com/v1/messages"
 CLAUDE_MODELS_URL = "https://api.anthropic.com/v1/models"
 CLAUDE_API_VERSION = "2023-06-01"
 
+OPENAI_COMPAT_ENDPOINTS: dict[str, tuple[str, str, str]] = {
+    PROVIDER_OPENAI: (
+        "https://api.openai.com/v1/models",
+        "https://api.openai.com/v1/chat/completions",
+        "OpenAI (ChatGPT)",
+    ),
+    PROVIDER_DEEPSEEK: (
+        "https://api.deepseek.com/v1/models",
+        "https://api.deepseek.com/v1/chat/completions",
+        "DeepSeek",
+    ),
+    PROVIDER_GROQ: (
+        "https://api.groq.com/openai/v1/models",
+        "https://api.groq.com/openai/v1/chat/completions",
+        "Groq",
+    ),
+    PROVIDER_OPENROUTER: (
+        "https://openrouter.ai/api/v1/models",
+        "https://openrouter.ai/api/v1/chat/completions",
+        "OpenRouter",
+    ),
+}
+
 _SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 _RETRYABLE_STATUSES = {429, 502, 503, 504}
 
 
 async def validate_provider_key(hass: HomeAssistant, provider: str, api_key: str) -> str:
-    """Valide une clé API pour Mistral, Gemini ou Claude.
+    """Valide une clé API (ou URL Ollama locale) pour tous les fournisseurs IA supportés.
 
     Retourne "ok", "invalid_auth" ou "cannot_connect".
     Aucune clé n'est placée dans l'URL (en-têtes HTTP uniquement).
@@ -76,6 +109,15 @@ async def validate_provider_key(hass: HomeAssistant, provider: str, api_key: str
         elif provider == PROVIDER_CLAUDE:
             url = CLAUDE_MODELS_URL
             headers = {"x-api-key": key, "anthropic-version": CLAUDE_API_VERSION}
+        elif provider in OPENAI_COMPAT_ENDPOINTS:
+            url = OPENAI_COMPAT_ENDPOINTS[provider][0]
+            headers = {"Authorization": f"Bearer {key}"}
+        elif provider == PROVIDER_OLLAMA:
+            base = key.rstrip("/")
+            if not base.startswith(("http://", "https://")):
+                return "cannot_connect"
+            url = f"{base}/api/tags" if not base.endswith("/v1") else f"{base}/models"
+            headers = {}
         else:
             return "invalid_auth"
 
@@ -87,6 +129,74 @@ async def validate_provider_key(hass: HomeAssistant, provider: str, api_key: str
             return "cannot_connect"
     except (aiohttp.ClientError, TimeoutError):
         return "cannot_connect"
+
+
+async def _analyze_with_openai_compat(
+    hass: HomeAssistant,
+    provider: str,
+    api_key_or_url: str,
+    model: str,
+    logs: str,
+) -> dict[str, Any]:
+    """Appelle un fournisseur compatible OpenAI Chat Completions (OpenAI, DeepSeek, Groq, OpenRouter, Ollama)."""
+    session = async_get_clientsession(hass)
+    headers: dict[str, str] = {"Content-Type": "application/json"}
+
+    if provider == PROVIDER_OLLAMA:
+        base = api_key_or_url.rstrip("/")
+        url = f"{base}/chat/completions" if base.endswith("/v1") else f"{base}/v1/chat/completions"
+        label = "Ollama (Local)"
+        default_mdl = DEFAULT_OLLAMA_MODEL
+    else:
+        _, url, label = OPENAI_COMPAT_ENDPOINTS[provider]
+        headers["Authorization"] = f"Bearer {api_key_or_url}"
+        if provider == PROVIDER_OPENROUTER:
+            headers["HTTP-Referer"] = "https://domolink.eu"
+            headers["X-Title"] = "DomoLink IA for Home Assistant"
+        default_mdl = {
+            PROVIDER_OPENAI: DEFAULT_OPENAI_MODEL,
+            PROVIDER_DEEPSEEK: DEFAULT_DEEPSEEK_MODEL,
+            PROVIDER_GROQ: DEFAULT_GROQ_MODEL,
+            PROVIDER_OPENROUTER: DEFAULT_OPENROUTER_MODEL,
+        }.get(provider, DEFAULT_OPENAI_MODEL)
+
+    payload: dict[str, Any] = {
+        "model": model or default_mdl,
+        "temperature": 0.1,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": USER_PROMPT_TEMPLATE.format(logs=logs)},
+        ],
+    }
+    if provider != PROVIDER_OLLAMA:
+        payload["response_format"] = {"type": "json_object"}
+
+    last_err = f"Erreur {label} inconnue"
+    for attempt in range(3):
+        try:
+            async with session.post(url, headers=headers, json=payload, timeout=API_TIMEOUT) as resp:
+                if resp.status in _RETRYABLE_STATUSES and attempt < 2:
+                    await asyncio.sleep(1.5 * (2**attempt))
+                    continue
+                if resp.status != 200:
+                    if resp.status in (401, 403):
+                        return {"success": False, "error": f"Clé API {label} invalide ou refusée.", "error_type": "auth_error", "issues": []}
+                    if resp.status == 429:
+                        return {"success": False, "error": f"Quota {label} dépassé (HTTP 429).", "error_type": "rate_limit", "issues": []}
+                    return {"success": False, "error": f"Erreur API {label} (HTTP {resp.status}).", "error_type": "http_error", "issues": []}
+                data = await resp.json()
+                choices = data.get("choices") or []
+                text = str(choices[0].get("message", {}).get("content", "")) if choices else ""
+                parsed = _safe_json_loads(text)
+                issues = [i for i in parsed.get("issues", []) if isinstance(i, dict)]
+                return {"success": True, "issues": issues}
+        except TimeoutError:
+            last_err = f"Délai dépassé {label} (120s)."
+        except Exception as err:
+            last_err = f"Erreur {label}: {err}"
+            break
+
+    return {"success": False, "error": last_err, "error_type": "unknown", "issues": []}
 
 
 async def _analyze_with_gemini(
@@ -343,21 +453,23 @@ def merge_arena_results(
 
 
 def get_configured_providers(entry_data: dict[str, Any]) -> list[tuple[str, str, str]]:
-    """Retourne la liste des (provider, api_key, model) configurés et actifs."""
+    """Retourne la liste des (provider, api_key_or_url, model) configurés et actifs."""
     opts = entry_data.get("options") or {}
     providers: list[tuple[str, str, str]] = []
 
-    m_key = str(entry_data.get("api_key") or "").strip()
-    if m_key:
-        providers.append((PROVIDER_MISTRAL, m_key, str(opts.get("model") or DEFAULT_MODEL)))
-
-    g_key = str(entry_data.get("gemini_api_key") or "").strip()
-    if g_key:
-        providers.append((PROVIDER_GEMINI, g_key, str(opts.get("gemini_model") or DEFAULT_GEMINI_MODEL)))
-
-    c_key = str(entry_data.get("claude_api_key") or "").strip()
-    if c_key:
-        providers.append((PROVIDER_CLAUDE, c_key, str(opts.get("claude_model") or DEFAULT_CLAUDE_MODEL)))
+    for prov, key_field, model_field, default_mdl in (
+        (PROVIDER_MISTRAL, "api_key", "model", DEFAULT_MODEL),
+        (PROVIDER_CLAUDE, "claude_api_key", "claude_model", DEFAULT_CLAUDE_MODEL),
+        (PROVIDER_GEMINI, "gemini_api_key", "gemini_model", DEFAULT_GEMINI_MODEL),
+        (PROVIDER_OPENAI, "openai_api_key", "openai_model", DEFAULT_OPENAI_MODEL),
+        (PROVIDER_DEEPSEEK, "deepseek_api_key", "deepseek_model", DEFAULT_DEEPSEEK_MODEL),
+        (PROVIDER_GROQ, "groq_api_key", "groq_model", DEFAULT_GROQ_MODEL),
+        (PROVIDER_OPENROUTER, "openrouter_api_key", "openrouter_model", DEFAULT_OPENROUTER_MODEL),
+        (PROVIDER_OLLAMA, "ollama_url", "ollama_model", DEFAULT_OLLAMA_MODEL),
+    ):
+        val = str(entry_data.get(key_field) or "").strip()
+        if val:
+            providers.append((prov, val, str(opts.get(model_field) or default_mdl)))
 
     return providers
 
@@ -368,12 +480,12 @@ async def analyze_with_ai_orchestrator(
     logs: str,
     static_findings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Point d'entrée unifié : Mode Unique (1 IA + fallback) ou Mode Arène (2-3 IA en concurrence)."""
+    """Point d'entrée unifié : Mode Unique (1 IA + fallback) ou Mode Arène (Multi-IA en concurrence)."""
     configured = get_configured_providers(entry_data)
     if not configured:
         return {
             "success": False,
-            "error": "Aucune clé API IA configurée (Mistral, Gemini ou Claude).",
+            "error": "Aucune clé API IA configurée (Mistral, Claude, Gemini, OpenAI, DeepSeek, Groq, OpenRouter ou Ollama).",
             "error_type": "auth_error",
             "issues": [],
         }
@@ -388,8 +500,10 @@ async def analyze_with_ai_orchestrator(
             res = await analyze_with_mistral(hass, key, mdl, logs)
         elif prov == PROVIDER_GEMINI:
             res = await _analyze_with_gemini(hass, key, mdl, logs)
-        else:
+        elif prov == PROVIDER_CLAUDE:
             res = await _analyze_with_claude(hass, key, mdl, logs)
+        else:
+            res = await _analyze_with_openai_compat(hass, prov, key, mdl, logs)
         return prov, res, round(time.monotonic() - t0, 1)
 
     # Sélection des fournisseurs à interroger

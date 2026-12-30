@@ -1,6 +1,7 @@
-"""Config flow Multi-IA pour l'intégration DomoLink-Mistral IA (v4.0.0).
+"""Config flow Multi-IA pour l'intégration DomoLink-Mistral IA (v4.1.0).
 
-Étape 1 : Saisie et validation d'1, 2 ou 3 clés API (Mistral AI, Google Gemini, Anthropic Claude)
+Étape 1 : Saisie et validation d'1 à 8 fournisseurs IA
+  (Mistral AI, Anthropic Claude, Google Gemini, OpenAI/ChatGPT, DeepSeek, Groq, OpenRouter, Ollama local)
 Étape 2 : Choix du mode (IA Unique ou Multi-IA Concurrence/Consensus), modèles et planification
 """
 from __future__ import annotations
@@ -30,28 +31,63 @@ from .const import (
     CONF_API_KEY,
     CONF_CLAUDE_API_KEY,
     CONF_CLAUDE_MODEL,
+    CONF_DEEPSEEK_API_KEY,
+    CONF_DEEPSEEK_MODEL,
     CONF_FORCE_FULL_BACKUP,
     CONF_GEMINI_API_KEY,
     CONF_GEMINI_MODEL,
+    CONF_GROQ_API_KEY,
+    CONF_GROQ_MODEL,
     CONF_MODEL,
+    CONF_OLLAMA_MODEL,
+    CONF_OLLAMA_URL,
+    CONF_OPENAI_API_KEY,
+    CONF_OPENAI_MODEL,
+    CONF_OPENROUTER_API_KEY,
+    CONF_OPENROUTER_MODEL,
     CONF_PRIMARY_PROVIDER,
     CONF_SCAN_FREQUENCY,
     CONF_SCAN_MODE,
     CONF_SHOW_SIDEBAR_PANEL,
+    DEEPSEEK_MODELS,
     DEFAULT_CLAUDE_MODEL,
+    DEFAULT_DEEPSEEK_MODEL,
     DEFAULT_GEMINI_MODEL,
+    DEFAULT_GROQ_MODEL,
     DEFAULT_MODEL,
+    DEFAULT_OLLAMA_MODEL,
+    DEFAULT_OPENAI_MODEL,
+    DEFAULT_OPENROUTER_MODEL,
     DEFAULT_SHOW_SIDEBAR_PANEL,
     DOMAIN,
     GEMINI_MODELS,
+    GROQ_MODELS,
     MODELS,
+    OPENAI_MODELS,
+    OPENROUTER_MODELS,
     PROVIDER_CLAUDE,
+    PROVIDER_DEEPSEEK,
     PROVIDER_GEMINI,
+    PROVIDER_GROQ,
     PROVIDER_MISTRAL,
+    PROVIDER_OLLAMA,
+    PROVIDER_OPENAI,
+    PROVIDER_OPENROUTER,
     SCAN_MODES,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+_PROVIDER_KEY_FIELDS: tuple[tuple[str, str], ...] = (
+    (CONF_API_KEY, PROVIDER_MISTRAL),
+    (CONF_CLAUDE_API_KEY, PROVIDER_CLAUDE),
+    (CONF_GEMINI_API_KEY, PROVIDER_GEMINI),
+    (CONF_OPENAI_API_KEY, PROVIDER_OPENAI),
+    (CONF_DEEPSEEK_API_KEY, PROVIDER_DEEPSEEK),
+    (CONF_GROQ_API_KEY, PROVIDER_GROQ),
+    (CONF_OPENROUTER_API_KEY, PROVIDER_OPENROUTER),
+    (CONF_OLLAMA_URL, PROVIDER_OLLAMA),
+)
 
 
 async def validate_api_key(hass: HomeAssistant, api_key: str) -> None:
@@ -70,33 +106,27 @@ class DomolinkMistralConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         """Initialisation."""
-        self.api_key: str = ""
-        self.gemini_api_key: str = ""
-        self.claude_api_key: str = ""
+        self.api_keys: dict[str, str] = {field: "" for field, _ in _PROVIDER_KEY_FIELDS}
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Étape 1 : Saisie d'1, 2 ou 3 clés API (Mistral, Gemini, Claude)."""
+        """Étape 1 : Saisie des clés API / URL locale (au moins 1 fournisseur)."""
         errors: dict[str, str] = {}
 
         await self.async_set_unique_id("domolink_mistral")
         self._abort_if_unique_id_configured()
 
         if user_input is not None:
-            m_key = str(user_input.get(CONF_API_KEY, "")).strip()
-            g_key = str(user_input.get(CONF_GEMINI_API_KEY, "")).strip()
-            c_key = str(user_input.get(CONF_CLAUDE_API_KEY, "")).strip()
-
-            if not m_key and not g_key and not c_key:
+            submitted = {
+                field: str(user_input.get(field, "")).strip()
+                for field, _ in _PROVIDER_KEY_FIELDS
+            }
+            if not any(submitted.values()):
                 errors["base"] = "no_api_key"
             else:
-                # Valider chaque clé fournie sans jamais logger la clé
-                for field_name, provider, key_val in (
-                    (CONF_API_KEY, PROVIDER_MISTRAL, m_key),
-                    (CONF_GEMINI_API_KEY, PROVIDER_GEMINI, g_key),
-                    (CONF_CLAUDE_API_KEY, PROVIDER_CLAUDE, c_key),
-                ):
+                for field_name, provider in _PROVIDER_KEY_FIELDS:
+                    key_val = submitted[field_name]
                     if not key_val:
                         continue
                     try:
@@ -106,23 +136,20 @@ class DomolinkMistralConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         elif st != "ok":
                             errors[field_name] = "cannot_connect"
                     except Exception:
-                        _LOGGER.exception("Erreur inattendue lors de la validation du fournisseur %s", provider)
+                        _LOGGER.exception(
+                            "Erreur inattendue lors de la validation du fournisseur %s",
+                            provider,
+                        )
                         errors[field_name] = "unknown"
 
                 if not errors:
-                    self.api_key = m_key
-                    self.gemini_api_key = g_key
-                    self.claude_api_key = c_key
+                    self.api_keys = submitted
                     return await self.async_step_settings()
 
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
-                {
-                    vol.Optional(CONF_API_KEY, default=""): str,
-                    vol.Optional(CONF_GEMINI_API_KEY, default=""): str,
-                    vol.Optional(CONF_CLAUDE_API_KEY, default=""): str,
-                }
+                {vol.Optional(field, default=""): str for field, _ in _PROVIDER_KEY_FIELDS}
             ),
             errors=errors,
         )
@@ -132,45 +159,53 @@ class DomolinkMistralConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Étape 2 : Choix du mode (Unique vs Multi-IA Concurrence), modèles et scan."""
         configured_providers = [
-            p
-            for p, k in (
-                (PROVIDER_MISTRAL, self.api_key),
-                (PROVIDER_GEMINI, self.gemini_api_key),
-                (PROVIDER_CLAUDE, self.claude_api_key),
-            )
-            if k
+            prov for field, prov in _PROVIDER_KEY_FIELDS if self.api_keys.get(field)
         ] or [PROVIDER_MISTRAL]
 
         if user_input is not None:
             return self.async_create_entry(
                 title="DomoLink-Mistral IA",
-                data={
-                    CONF_API_KEY: self.api_key,
-                    CONF_GEMINI_API_KEY: self.gemini_api_key,
-                    CONF_CLAUDE_API_KEY: self.claude_api_key,
-                },
+                data=dict(self.api_keys),
                 options=user_input,
             )
 
         default_mode = AI_MODE_ARENA if len(configured_providers) > 1 else AI_MODE_SINGLE
         provider_choices = {p: AI_PROVIDERS[p] for p in configured_providers}
 
+        schema_dict: dict[Any, Any] = {
+            vol.Required(CONF_AI_MODE, default=default_mode): vol.In(AI_MODES),
+            vol.Required(CONF_PRIMARY_PROVIDER, default=configured_providers[0]): vol.In(provider_choices),
+        }
+        if self.api_keys.get(CONF_API_KEY):
+            schema_dict[vol.Required(CONF_MODEL, default=DEFAULT_MODEL)] = vol.In(MODELS)
+        if self.api_keys.get(CONF_CLAUDE_API_KEY):
+            schema_dict[vol.Optional(CONF_CLAUDE_MODEL, default=DEFAULT_CLAUDE_MODEL)] = vol.In(CLAUDE_MODELS)
+        if self.api_keys.get(CONF_GEMINI_API_KEY):
+            schema_dict[vol.Optional(CONF_GEMINI_MODEL, default=DEFAULT_GEMINI_MODEL)] = vol.In(GEMINI_MODELS)
+        if self.api_keys.get(CONF_OPENAI_API_KEY):
+            schema_dict[vol.Optional(CONF_OPENAI_MODEL, default=DEFAULT_OPENAI_MODEL)] = vol.In(OPENAI_MODELS)
+        if self.api_keys.get(CONF_DEEPSEEK_API_KEY):
+            schema_dict[vol.Optional(CONF_DEEPSEEK_MODEL, default=DEFAULT_DEEPSEEK_MODEL)] = vol.In(DEEPSEEK_MODELS)
+        if self.api_keys.get(CONF_GROQ_API_KEY):
+            schema_dict[vol.Optional(CONF_GROQ_MODEL, default=DEFAULT_GROQ_MODEL)] = vol.In(GROQ_MODELS)
+        if self.api_keys.get(CONF_OPENROUTER_API_KEY):
+            schema_dict[vol.Optional(CONF_OPENROUTER_MODEL, default=DEFAULT_OPENROUTER_MODEL)] = vol.In(OPENROUTER_MODELS)
+        if self.api_keys.get(CONF_OLLAMA_URL):
+            schema_dict[vol.Optional(CONF_OLLAMA_MODEL, default=DEFAULT_OLLAMA_MODEL)] = str
+
+        schema_dict.update(
+            {
+                vol.Required(CONF_SCAN_MODE, default="live"): vol.In(list(SCAN_MODES.keys())),
+                vol.Optional(CONF_SCAN_FREQUENCY, default=1): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=24)
+                ),
+                vol.Optional(CONF_FORCE_FULL_BACKUP, default=False): bool,
+            }
+        )
+
         return self.async_show_form(
             step_id="settings",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_AI_MODE, default=default_mode): vol.In(AI_MODES),
-                    vol.Required(CONF_PRIMARY_PROVIDER, default=configured_providers[0]): vol.In(provider_choices),
-                    vol.Required(CONF_MODEL, default=DEFAULT_MODEL): vol.In(MODELS),
-                    vol.Optional(CONF_GEMINI_MODEL, default=DEFAULT_GEMINI_MODEL): vol.In(GEMINI_MODELS),
-                    vol.Optional(CONF_CLAUDE_MODEL, default=DEFAULT_CLAUDE_MODEL): vol.In(CLAUDE_MODELS),
-                    vol.Required(CONF_SCAN_MODE, default="live"): vol.In(list(SCAN_MODES.keys())),
-                    vol.Optional(CONF_SCAN_FREQUENCY, default=1): vol.All(
-                        vol.Coerce(int), vol.Range(min=1, max=24)
-                    ),
-                    vol.Optional(CONF_FORCE_FULL_BACKUP, default=False): bool,
-                }
-            ),
+            data_schema=vol.Schema(schema_dict),
         )
 
     async def async_step_reauth(
@@ -238,11 +273,7 @@ class DomolinkMistralOptionsFlowHandler(config_entries.OptionsFlow):
             new_data = dict(self.config_entry.data)
             data_changed = False
 
-            for field_name, provider in (
-                (CONF_API_KEY, PROVIDER_MISTRAL),
-                (CONF_GEMINI_API_KEY, PROVIDER_GEMINI),
-                (CONF_CLAUDE_API_KEY, PROVIDER_CLAUDE),
-            ):
+            for field_name, provider in _PROVIDER_KEY_FIELDS:
                 new_val = str(user_input.pop(field_name, "")).strip()
                 if new_val and new_val != new_data.get(field_name, ""):
                     st = await validate_provider_key(self.hass, provider, new_val)
@@ -260,17 +291,15 @@ class DomolinkMistralOptionsFlowHandler(config_entries.OptionsFlow):
                 return self.async_create_entry(title="", data=user_input)
 
         current_options = self.config_entry.options
-        current_model = current_options.get(CONF_MODEL, DEFAULT_MODEL)
-        if current_model not in MODELS:
-            current_model = DEFAULT_MODEL
-        current_gemini = current_options.get(CONF_GEMINI_MODEL, DEFAULT_GEMINI_MODEL)
-        if current_gemini not in GEMINI_MODELS:
-            current_gemini = DEFAULT_GEMINI_MODEL
-        current_claude = current_options.get(CONF_CLAUDE_MODEL, DEFAULT_CLAUDE_MODEL)
-        if current_claude not in CLAUDE_MODELS:
-            current_claude = DEFAULT_CLAUDE_MODEL
+
+        def _pick(key: str, allowed: list[str], default: str) -> str:
+            v = current_options.get(key, default)
+            return v if v in allowed else default
+
         current_ai_mode = current_options.get(CONF_AI_MODE, AI_MODE_SINGLE)
         current_primary = current_options.get(CONF_PRIMARY_PROVIDER, PROVIDER_MISTRAL)
+        if current_primary not in AI_PROVIDERS:
+            current_primary = PROVIDER_MISTRAL
         current_mode = current_options.get(CONF_SCAN_MODE, "live")
         current_freq = current_options.get(CONF_SCAN_FREQUENCY, 1)
         current_force_backup = bool(current_options.get(CONF_FORCE_FULL_BACKUP, False))
@@ -281,26 +310,33 @@ class DomolinkMistralOptionsFlowHandler(config_entries.OptionsFlow):
             )
         )
 
+        schema_dict: dict[Any, Any] = {
+            vol.Optional(field, default=""): str for field, _ in _PROVIDER_KEY_FIELDS
+        }
+        schema_dict.update(
+            {
+                vol.Required(CONF_AI_MODE, default=current_ai_mode): vol.In(AI_MODES),
+                vol.Required(CONF_PRIMARY_PROVIDER, default=current_primary): vol.In(AI_PROVIDERS),
+                vol.Required(CONF_MODEL, default=_pick(CONF_MODEL, MODELS, DEFAULT_MODEL)): vol.In(MODELS),
+                vol.Optional(CONF_CLAUDE_MODEL, default=_pick(CONF_CLAUDE_MODEL, CLAUDE_MODELS, DEFAULT_CLAUDE_MODEL)): vol.In(CLAUDE_MODELS),
+                vol.Optional(CONF_GEMINI_MODEL, default=_pick(CONF_GEMINI_MODEL, GEMINI_MODELS, DEFAULT_GEMINI_MODEL)): vol.In(GEMINI_MODELS),
+                vol.Optional(CONF_OPENAI_MODEL, default=_pick(CONF_OPENAI_MODEL, OPENAI_MODELS, DEFAULT_OPENAI_MODEL)): vol.In(OPENAI_MODELS),
+                vol.Optional(CONF_DEEPSEEK_MODEL, default=_pick(CONF_DEEPSEEK_MODEL, DEEPSEEK_MODELS, DEFAULT_DEEPSEEK_MODEL)): vol.In(DEEPSEEK_MODELS),
+                vol.Optional(CONF_GROQ_MODEL, default=_pick(CONF_GROQ_MODEL, GROQ_MODELS, DEFAULT_GROQ_MODEL)): vol.In(GROQ_MODELS),
+                vol.Optional(CONF_OPENROUTER_MODEL, default=_pick(CONF_OPENROUTER_MODEL, OPENROUTER_MODELS, DEFAULT_OPENROUTER_MODEL)): vol.In(OPENROUTER_MODELS),
+                vol.Optional(CONF_OLLAMA_MODEL, default=str(current_options.get(CONF_OLLAMA_MODEL, DEFAULT_OLLAMA_MODEL))): str,
+                vol.Required(CONF_SCAN_MODE, default=current_mode): vol.In(list(SCAN_MODES.keys())),
+                vol.Optional(CONF_SCAN_FREQUENCY, default=current_freq): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=24)
+                ),
+                vol.Optional(CONF_FORCE_FULL_BACKUP, default=current_force_backup): bool,
+                vol.Optional(CONF_SHOW_SIDEBAR_PANEL, default=current_show_sidebar): bool,
+            }
+        )
+
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema(
-                {
-                    vol.Optional(CONF_API_KEY, default=""): str,
-                    vol.Optional(CONF_GEMINI_API_KEY, default=""): str,
-                    vol.Optional(CONF_CLAUDE_API_KEY, default=""): str,
-                    vol.Required(CONF_AI_MODE, default=current_ai_mode): vol.In(AI_MODES),
-                    vol.Required(CONF_PRIMARY_PROVIDER, default=current_primary): vol.In(AI_PROVIDERS),
-                    vol.Required(CONF_MODEL, default=current_model): vol.In(MODELS),
-                    vol.Optional(CONF_GEMINI_MODEL, default=current_gemini): vol.In(GEMINI_MODELS),
-                    vol.Optional(CONF_CLAUDE_MODEL, default=current_claude): vol.In(CLAUDE_MODELS),
-                    vol.Required(CONF_SCAN_MODE, default=current_mode): vol.In(list(SCAN_MODES.keys())),
-                    vol.Optional(CONF_SCAN_FREQUENCY, default=current_freq): vol.All(
-                        vol.Coerce(int), vol.Range(min=1, max=24)
-                    ),
-                    vol.Optional(CONF_FORCE_FULL_BACKUP, default=current_force_backup): bool,
-                    vol.Optional(CONF_SHOW_SIDEBAR_PANEL, default=current_show_sidebar): bool,
-                }
-            ),
+            data_schema=vol.Schema(schema_dict),
             errors=errors,
         )
 

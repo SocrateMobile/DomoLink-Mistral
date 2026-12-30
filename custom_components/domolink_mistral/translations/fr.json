@@ -3,11 +3,16 @@
     "step": {
       "user": {
         "title": "Configuration Multi-IA — DomoLink-Mistral IA",
-        "description": "Saisissez 1, 2 ou 3 clés API (Mistral AI, Google Gemini et/ou Anthropic Claude). Si plusieurs clés sont renseignées, les IA pourront être mises en concurrence pour sélectionner le meilleur diagnostic.",
+        "description": "Renseignez au moins une clé API (ou votre serveur Ollama local). Si plusieurs IA sont configurées, le mode Arène les mettra en concurrence pour choisir le meilleur diagnostic.\n\nLiens directs pour obtenir vos clés API :\n• Mistral AI : https://console.mistral.ai/api-keys\n• Anthropic Claude : https://console.anthropic.com/settings/keys\n• Google Gemini : https://aistudio.google.com/apikey\n• OpenAI (ChatGPT) : https://platform.openai.com/api-keys\n• DeepSeek : https://platform.deepseek.com/api_keys\n• Groq : https://console.groq.com/keys\n• OpenRouter : https://openrouter.ai/keys",
         "data": {
-          "api_key": "Clé API Mistral AI (optionnel si Gemini ou Claude renseigné)",
+          "api_key": "Clé API Mistral AI (optionnel)",
+          "claude_api_key": "Clé API Anthropic Claude (optionnel)",
           "gemini_api_key": "Clé API Google Gemini (optionnel)",
-          "claude_api_key": "Clé API Anthropic Claude (optionnel)"
+          "openai_api_key": "Clé API OpenAI / ChatGPT (optionnel)",
+          "deepseek_api_key": "Clé API DeepSeek (optionnel)",
+          "groq_api_key": "Clé API Groq (optionnel)",
+          "openrouter_api_key": "Clé API OpenRouter (optionnel)",
+          "ollama_url": "URL Ollama / Serveur local OpenAI-compatible (ex. http://192.168.1.50:11434)"
         }
       },
       "settings": {
@@ -16,8 +21,13 @@
           "ai_mode": "Mode d'analyse IA (Unique ou Concurrence Multi-IA)",
           "primary_provider": "Fournisseur IA principal (en mode Unique)",
           "model": "Modèle Mistral AI",
-          "gemini_model": "Modèle Google Gemini",
           "claude_model": "Modèle Anthropic Claude",
+          "gemini_model": "Modèle Google Gemini",
+          "openai_model": "Modèle OpenAI (ChatGPT)",
+          "deepseek_model": "Modèle DeepSeek",
+          "groq_model": "Modèle Groq",
+          "openrouter_model": "Modèle OpenRouter",
+          "ollama_model": "Modèle Ollama local (ex. llama3.2, qwen2.5:14b)",
           "scan_mode": "Mode de scan",
           "scan_frequency": "Fréquence (fois par jour, si Live)",
           "force_full_backup": "Forcer une sauvegarde complète HA avant chaque réparation",
@@ -33,7 +43,7 @@
       }
     },
     "error": {
-      "no_api_key": "Veuillez saisir au moins une clé API (Mistral, Gemini ou Claude).",
+      "no_api_key": "Veuillez saisir au moins une clé API (Mistral, Claude, Gemini, OpenAI, DeepSeek, Groq, OpenRouter) ou une URL Ollama.",
       "invalid_auth": "Clé API invalide ou révoquée",
       "auth": "Clé API invalide",
       "cannot_connect": "Impossible de joindre l'API IA",
@@ -48,16 +58,26 @@
     "step": {
       "init": {
         "title": "Options Multi-IA — DomoLink-Mistral IA",
-        "description": "Ajoutez ou mettez à jour vos clés API (laissez vide pour conserver l'actuelle), choisissez le mode Unique ou Multi-IA Concurrence et ajustez la fréquence.",
+        "description": "Ajoutez ou mettez à jour vos clés API (laissez vide pour conserver l'actuelle). Liens consoles API : Mistral (console.mistral.ai) • Claude (console.anthropic.com) • Gemini (aistudio.google.com/apikey) • OpenAI/ChatGPT (platform.openai.com/api-keys) • DeepSeek (platform.deepseek.com) • Groq (console.groq.com) • OpenRouter (openrouter.ai/keys).",
         "data": {
-          "api_key": "Nouvelle clé API Mistral AI (laisser vide = inchangée)",
-          "gemini_api_key": "Nouvelle clé API Google Gemini (laisser vide = inchangée)",
-          "claude_api_key": "Nouvelle clé API Anthropic Claude (laisser vide = inchangée)",
+          "api_key": "Nouvelle clé API Mistral AI (vide = inchangée)",
+          "claude_api_key": "Nouvelle clé API Anthropic Claude (vide = inchangée)",
+          "gemini_api_key": "Nouvelle clé API Google Gemini (vide = inchangée)",
+          "openai_api_key": "Nouvelle clé API OpenAI / ChatGPT (vide = inchangée)",
+          "deepseek_api_key": "Nouvelle clé API DeepSeek (vide = inchangée)",
+          "groq_api_key": "Nouvelle clé API Groq (vide = inchangée)",
+          "openrouter_api_key": "Nouvelle clé API OpenRouter (vide = inchangée)",
+          "ollama_url": "Nouvelle URL Ollama locale (vide = inchangée)",
           "ai_mode": "Mode d'analyse IA (Unique ou Concurrence Multi-IA)",
           "primary_provider": "Fournisseur IA principal (en mode Unique)",
           "model": "Modèle Mistral AI",
-          "gemini_model": "Modèle Google Gemini",
           "claude_model": "Modèle Anthropic Claude",
+          "gemini_model": "Modèle Google Gemini",
+          "openai_model": "Modèle OpenAI (ChatGPT)",
+          "deepseek_model": "Modèle DeepSeek",
+          "groq_model": "Modèle Groq",
+          "openrouter_model": "Modèle OpenRouter",
+          "ollama_model": "Modèle Ollama local",
           "scan_mode": "Mode de scan",
           "scan_frequency": "Fréquence (fois par jour, si Live)",
           "force_full_backup": "Forcer une sauvegarde complète HA avant chaque réparation",
